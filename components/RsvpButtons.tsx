@@ -2,15 +2,15 @@
 import { useState, useTransition } from "react";
 import { rsvpAction } from "@/app/actions";
 
-export default function RsvpButtons({ code, current, needsName, schedule }: {
-  code: string; current: "going" | "not_going" | null; needsName: boolean; schedule: string;
+export default function RsvpButtons({ code, current, needsName, schedule, invite }: {
+  code: string; current: "going" | "not_going" | null; needsName: boolean; schedule: string; invite?: string;
 }) {
   const [name, setName] = useState("");
   const [err, setErr] = useState("");
   const [pending, run] = useTransition();
   const send = (rsvp: "going" | "not_going") =>
     run(async () => {
-      const r = await rsvpAction({ code, rsvp, name, schedule });
+      const r = await rsvpAction({ code, rsvp, name, schedule, invite });
       setErr("error" in r && r.error ? r.error : "");
     });
   return (

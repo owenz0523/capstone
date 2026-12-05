@@ -7,10 +7,10 @@ import AvailabilityEditor, { availError } from "./AvailabilityEditor";
 type Initial = { name: string; avail: Avail } | null;
 
 export default function ResponseForm({
-  code, dateStart, dateEnd, dayStartMin, dayEndMin, durationMin, initial, defaultName, isHost,
+  code, dateStart, dateEnd, dayStartMin, dayEndMin, durationMin, initial, defaultName, isHost, invite,
 }: {
   code: string; dateStart: string; dateEnd: string; dayStartMin: number; dayEndMin: number; durationMin: number;
-  isHost: boolean; initial: Initial; defaultName: string;
+  isHost: boolean; invite?: string; initial: Initial; defaultName: string;
 }) {
   const [name, setName] = useState(initial?.name ?? defaultName);
   const [avail, setAvail] = useState<Avail>(initial?.avail ?? {});
@@ -28,7 +28,7 @@ export default function ResponseForm({
           if (bad) return setMsg({ error: bad });
           start(async () => {
             const schedule = scheduleKey({ dateStart, dateEnd, dayStartMin, dayEndMin, durationMin });
-            const r = await saveResponseAction({ code, name, avail, schedule });
+            const r = await saveResponseAction({ code, name, avail, schedule, invite });
             setMsg(r.error ? { error: r.error } : { ok: true });
           });
         }}
@@ -51,7 +51,7 @@ export default function ResponseForm({
         </div>
 
         {msg.error && <p className="error" role="alert">{msg.error}</p>}
-        {msg.ok && <p className="success" role="status">Saved! You can come back and edit this until the host confirms.</p>}
+        {msg.ok && <p className="success" role="status">Saved! You can come back and edit this until responses close.</p>}
         <div><button className="btn btn-primary" disabled={pending}>{pending ? "Saving…" : initial || msg.ok ? "Update response" : "Submit response"}</button></div>
       </form>
     </details>

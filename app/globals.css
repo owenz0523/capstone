@@ -108,6 +108,15 @@ code { font-size: 13px; background: var(--bg); padding: 2px 6px; border-radius: 
 .field .small, .field .muted { font-weight: 400; }
 .field-group { border: 0; padding: 0; margin: 0; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
 .field-group legend { font-weight: 600; font-size: 14px; padding: 0; margin-bottom: 6px; }
+.field-group.guest-list { grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.guest-row { display: grid; grid-template-columns: minmax(0, 1fr) 8rem auto; align-items: center; gap: 12px; min-height: 44px; }
+.guest-row label { overflow-wrap: anywhere; }
+.guest-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8px; }
+@media (max-width: 640px) {
+  .guest-row { grid-template-columns: minmax(0, 1fr) auto; row-gap: 8px; }
+  .guest-actions { grid-column: 1 / -1; justify-content: flex-start; }
+}
+
 select.input { padding-right: 8px; }
 
 .chips { display: flex; flex-wrap: wrap; gap: 8px; }

@@ -85,6 +85,23 @@ export function db(): DatabaseSync {
           update.run(hashLegacyPassword(String(row.password_hash)), row.id);
         }
       }
+      if (!d.prepare("SELECT 1 FROM pragma_table_info('events') WHERE name = 'response_deadline'").get()) {
+        d.exec("ALTER TABLE events ADD COLUMN response_deadline TEXT");
+      }
+      if (!d.prepare("SELECT 1 FROM pragma_table_info('invites') WHERE name = 'token'").get()) {
+        d.exec(`
+          ALTER TABLE invites ADD COLUMN token TEXT;
+          ALTER TABLE invites ADD COLUMN required INTEGER NOT NULL DEFAULT 0;
+          UPDATE invites SET token = lower(hex(randomblob(24)));
+          CREATE UNIQUE INDEX invites_token ON invites(token);
+        `);
+      }
+      if (!d.prepare("SELECT 1 FROM pragma_table_info('invites') WHERE name = 'guest_name'").get()) {
+        d.exec("ALTER TABLE invites ADD COLUMN guest_name TEXT");
+      }
+      if (!d.prepare("SELECT 1 FROM pragma_table_info('responses') WHERE name = 'required'").get()) {
+        d.exec("ALTER TABLE responses ADD COLUMN required INTEGER NOT NULL DEFAULT 0");
+      }
       d.exec("COMMIT");
     } catch (error) {
       d.close(); // Rolls back the migration if the transaction is still open.

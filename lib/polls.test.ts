@@ -3,9 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { db } from "./db";
-import { confirmEvent, editRevision, listInvitePhones, updateEvent, createEvent, getEventByCode, saveResponse, saveRsvp, listResponses } from "./store";
+import { addInvites, listInvites, confirmEvent, editRevision, listInvitePhones, updateEvent, createEvent, getEventByCode, saveResponse, saveRsvp, listResponses } from "./store";
+import { rankOptions } from "./schedule";
 import { listPolls } from "./polls";
 import { currentUser, viewer } from "./session";
+import { updatePlanningAction } from "../app/actions";
 import { hostPreferences, votePreference } from "../app/preference-actions";
 
 vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
@@ -115,4 +117,33 @@ it("validates polls, replaces one guest vote, and protects results during edits 
   expect(listPolls(id, null).map(p => p.id)).toEqual([other.id]);
   expect(db().prepare("SELECT * FROM poll_votes").all()).toEqual([]);
   expect(db().prepare("PRAGMA foreign_key_check").all()).toEqual([]);
+});
+
+it("keeps a personal invite label and replaces the must-attend guest on a second save", async () => {
+  vi.mocked(currentUser).mockResolvedValue(host);
+  const dateStart = "2099-06-01";
+  const dateEnd = "2099-06-02";
+  const code = createEvent({ hostId: host.id, title: "Game night", durationMin: 30,
+    dateStart, dateEnd, dayStartMin: 540, dayEndMin: 600, invitePhones: [] });
+  const event = getEventByCode(code)!;
+  addInvites(event.id, ["+15195550101"], "Alex");
+  const [invite] = listInvites(event.id);
+  addInvites(event.id, [invite.phone]);
+  expect(listInvites(event.id)[0]).toMatchObject({ guestName: "Alex", token: invite.token });
+
+  saveResponse({ eventId: event.id, ownerKey: "g:one", userId: null, name: "Sam",
+    avail: { [dateStart]: { all: "maybe" }, [dateEnd]: { all: "free" } } });
+  saveResponse({ eventId: event.id, ownerKey: "g:two", userId: null, name: "Jo",
+    avail: { [dateStart]: { all: "free" } } });
+  const [sam, jo] = listResponses(event.id);
+  const save = (guestId: number) => updatePlanningAction(null, form({ code, dateEnd, required: `response:${guestId}` }));
+  expect(await save(sam.id)).toEqual({ saved: true });
+  const rank = () => rankOptions(event, listResponses(event.id).map((response) => ({
+    id: String(response.id), name: response.name, avail: response.avail, required: response.required,
+  })));
+  expect(rank()[0].date).toBe(dateEnd);
+
+  expect(await save(jo.id)).toEqual({ saved: true });
+  expect(listResponses(event.id).filter((response) => response.required).map((response) => response.id)).toEqual([jo.id]);
+  expect(rank()[0].date).toBe(dateStart);
 });
