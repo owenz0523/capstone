@@ -4,7 +4,10 @@ Capstone prototype (team Mustard): plan hangouts by collecting availability and 
 
 ## Run
 
+For local development with nvm, select Node 24 in the terminal that will run Next.js.
+
 ```
+nvm use 24         # first time: nvm install 24
 npm install
 npm run dev        # http://localhost:3000
 npm test           # scheduling unit tests

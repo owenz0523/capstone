@@ -1,4 +1,5 @@
 "use client";
+import CardScroller from "./CardScroller";
 import { fmtDate, fmtTime, fromTimeInput, toTimeInput } from "@/lib/format";
 import type { Avail, DayAvail, Range, Status } from "@/lib/schedule";
 
@@ -42,81 +43,83 @@ export default function AvailabilityEditor({
     setDay(date, { ranges: [...existing, { start, end, status: "free" }] });
   };
 
-  return (
-    <div className="avail-days">
-      <p className="muted small" style={{ margin: 0 }}>
-        For each day, add the times you&apos;re free (or &quot;maybe&quot;). Use any start and end time you like.
-        Days you leave empty count as busy. Guests can pick between {fmtTime(dayStartMin)} and {fmtTime(dayEndMin)}.
-      </p>
-      {dates.map((date, idx) => {
-        const day = value[date] ?? {};
-        const ranges = day.ranges ?? [];
-        const prev = idx > 0 ? value[dates[idx - 1]] : undefined;
-        return (
-          <section key={date} className={`day-card ${day.all || ranges.length ? "has" : ""}`}>
-            <div className="row" style={{ flexWrap: "wrap" }}>
-              <strong>{fmtDate(date)}</strong>
-              <div className="chips">
-                <button type="button" className={`chip sm ${day.all === "free" ? "on" : ""}`}
-                  onClick={() => setDay(date, day.all === "free" ? undefined : { all: "free" })}>
-                  Free all day
-                </button>
-                <button type="button" className={`chip sm ${day.all === "maybe" ? "on" : ""}`}
-                  onClick={() => setDay(date, day.all === "maybe" ? undefined : { all: "maybe" })}>
-                  Maybe all day
-                </button>
-                {prev && (prev.all || prev.ranges?.length) && (
-                  <button type="button" className="chip sm" onClick={() => setDay(date, structuredClone(prev))}>
-                    Copy previous day
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {day.all && (
-              <p className={`small ${day.all === "free" ? "t-free" : "t-maybe"}`} style={{ margin: 0 }}>
-                {day.all === "free" ? "Free" : "Maybe"} all day ({fmtTime(dayStartMin)} – {fmtTime(dayEndMin)})
-              </p>
+  const cards = dates.map((date, index) => {
+    const day = value[date] ?? {};
+    const ranges = day.ranges ?? [];
+    const prev = value[dates[index - 1]];
+    return (
+      <section key={date} aria-label={fmtDate(date, true)} className={`day-card ${day.all || ranges.length ? "has" : ""}`}>
+        <div className="row" style={{ flexWrap: "wrap" }}>
+          <strong>{fmtDate(date)}</strong>
+          <div className="chips">
+            <button type="button" aria-pressed={day.all === "free"} className={`chip sm ${day.all === "free" ? "on" : ""}`}
+              onClick={() => setDay(date, day.all === "free" ? undefined : { all: "free" })}>
+              Free all day
+            </button>
+            <button type="button" aria-pressed={day.all === "maybe"} className={`chip sm ${day.all === "maybe" ? "on" : ""}`}
+              onClick={() => setDay(date, day.all === "maybe" ? undefined : { all: "maybe" })}>
+              Maybe all day
+            </button>
+            {prev && (prev.all || prev.ranges?.length) && (
+              <button type="button" className="chip sm" onClick={() => setDay(date, structuredClone(prev))}>
+                Copy previous day
+              </button>
             )}
+          </div>
+        </div>
 
-            {ranges.map((r, i) => (
-              <div key={i} className="range-row">
-                <select
-                  className={`input status-select ${r.status === "free" ? "t-free" : "t-maybe"}`}
-                  value={r.status}
-                  aria-label="Free or maybe"
-                  onChange={(e) => setRange(date, i, { status: e.target.value as Status })}
-                >
-                  <option value="free">Free</option>
-                  <option value="maybe">Maybe</option>
-                </select>
-                <input
-                  className="input" type="time" required aria-label="From"
-                  value={toTimeInput(r.start)}
-                  min={toTimeInput(dayStartMin)} max={toTimeInput(dayEndMin)}
-                  onChange={(e) => { const v = fromTimeInput(e.target.value); if (v != null) setRange(date, i, { start: v }); }}
-                />
-                <span className="muted">to</span>
-                <input
-                  className="input" type="time" required aria-label="To"
-                  value={toTimeInput(r.end)}
-                  min={toTimeInput(dayStartMin)} max={toTimeInput(dayEndMin)}
-                  onChange={(e) => { const v = fromTimeInput(e.target.value); if (v != null) setRange(date, i, { end: v }); }}
-                />
-                <button type="button" className="icon-btn" aria-label="Remove time range"
-                  onClick={() => setDay(date, { ranges: ranges.filter((_, j) => j !== i) })}>
-                  ×
-                </button>
-                {r.end <= r.start && <span className="error small range-err">Must end after it starts</span>}
-              </div>
-            ))}
+        {day.all && (
+          <p className={`small ${day.all === "free" ? "t-free" : "t-maybe"}`} style={{ margin: 0 }}>
+            {day.all === "free" ? "Free" : "Maybe"} all day ({fmtTime(dayStartMin)} – {fmtTime(dayEndMin)})
+          </p>
+        )}
 
-            <div>
-              <button type="button" className="btn add-range" onClick={() => addRange(date)}>+ Add a time range</button>
-            </div>
-          </section>
-        );
-      })}
+        {ranges.map((r, i) => (
+          <div key={i} className="range-row">
+            <select
+              className={`input status-select ${r.status === "free" ? "t-free" : "t-maybe"}`}
+              value={r.status}
+              aria-label="Free or maybe"
+              onChange={(e) => setRange(date, i, { status: e.target.value as Status })}
+            >
+              <option value="free">Free</option>
+              <option value="maybe">Maybe</option>
+            </select>
+            <input
+              className="input" type="time" required aria-label="From"
+              value={toTimeInput(r.start)}
+              min={toTimeInput(dayStartMin)} max={toTimeInput(dayEndMin)}
+              onChange={(e) => { const v = fromTimeInput(e.target.value); if (v != null) setRange(date, i, { start: v }); }}
+            />
+            <span className="muted">to</span>
+            <input
+              className="input" type="time" required aria-label="To"
+              value={toTimeInput(r.end)}
+              min={toTimeInput(dayStartMin)} max={toTimeInput(dayEndMin)}
+              onChange={(e) => { const v = fromTimeInput(e.target.value); if (v != null) setRange(date, i, { end: v }); }}
+            />
+            <button type="button" className="icon-btn" aria-label="Remove time range"
+              onClick={() => setDay(date, { ranges: ranges.filter((_, j) => j !== i) })}>
+              ×
+            </button>
+            {r.end <= r.start && <span className="error small range-err">Must end after it starts</span>}
+          </div>
+        ))}
+
+        <div>
+          <button type="button" className="btn add-range" onClick={() => addRange(date)}>+ Add a time range</button>
+        </div>
+      </section>
+    );
+  });
+
+  return (
+    <div className="card-stack">
+      <p className="muted small">
+        For each day, add the times you&apos;re free (or &quot;maybe&quot;) between {fmtTime(dayStartMin)} and {fmtTime(dayEndMin)}.
+        Days you leave empty count as busy.{cards.length > 4 && " Scroll for more dates."}
+      </p>
+      <CardScroller label="Availability by date">{cards}</CardScroller>
     </div>
   );
 }
