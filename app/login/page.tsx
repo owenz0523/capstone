@@ -1,7 +1,8 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import Header from "@/components/Header";
-import { currentUser, safeNext } from "@/lib/session";
+import { safeNext } from "@/lib/redirect";
+import { currentUser } from "@/lib/session";
 
 const ERRORS: Record<string, string> = {
   bad: "Incorrect phone number or password.",

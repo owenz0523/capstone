@@ -1,4 +1,3 @@
-import { headers } from "next/headers";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import ConfirmPicker from "@/components/ConfirmPicker";
@@ -25,8 +24,6 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
   const confirmed = event.status === "confirmed" && event.finalDate && event.finalStartMin != null;
   const withAvail = responses.filter((r) => r.hasAvailability);
   const path = `/e/${event.code}`;
-  const h = await headers();
-  const origin = `${h.get("x-forwarded-proto") ?? "http"}://${h.get("host")}`;
 
   const options = isHost && !confirmed
     ? rankOptions(
@@ -117,7 +114,7 @@ export default async function EventPage({ params }: { params: Promise<{ code: st
             <section className="card" style={{ display: "grid", gap: 12 }}>
               <h2 style={{ fontSize: 22 }}>Invite people</h2>
               <div className="row" style={{ justifyContent: "flex-start", flexWrap: "wrap" }}>
-                <code className="link-box">{origin + path}</code>
+                <a className="link-box" href={path}>{path}</a>
                 <CopyButton path={path} label="Copy invite link" />
               </div>
               <p className="muted small" style={{ margin: 0 }}>Anyone with the link can respond — no account needed.</p>

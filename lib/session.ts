@@ -49,6 +49,3 @@ export async function viewer(opts: { create?: boolean } = {}) {
   const ownerKey = user ? `u:${user.id}` : guest ? `g:${guest}` : null;
   return { user, ownerKey };
 }
-
-export const safeNext = (n: string | null | undefined, fallback = "/home") =>
-  n && n.startsWith("/") && !n.startsWith("//") ? n : fallback;

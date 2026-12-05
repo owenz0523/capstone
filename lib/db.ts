@@ -1,9 +1,11 @@
 import { DatabaseSync } from "node:sqlite";
 
+import { hashLegacyPassword } from "./password";
+
 const SCHEMA = `
 CREATE TABLE IF NOT EXISTS users (
   id INTEGER PRIMARY KEY,
-  password TEXT,
+  password_hash TEXT,
   name TEXT NOT NULL,
   phone TEXT NOT NULL UNIQUE
 );
@@ -47,7 +49,23 @@ export function db(): DatabaseSync {
   if (!g.__ketchupDb) {
     const d = new DatabaseSync(process.env.DATABASE_PATH ?? "ketchup.db");
     d.exec("PRAGMA foreign_keys = ON");
-    d.exec(SCHEMA);
+    try {
+      d.exec("PRAGMA secure_delete = ON");
+      d.exec("BEGIN IMMEDIATE");
+      d.exec(SCHEMA);
+      if (d.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'password'").get()) {
+        d.exec("ALTER TABLE users RENAME COLUMN password TO password_hash");
+        const rows = d.prepare("SELECT id, password_hash FROM users WHERE password_hash IS NOT NULL").all();
+        const update = d.prepare("UPDATE users SET password_hash = ? WHERE id = ?");
+        for (const row of rows) {
+          update.run(hashLegacyPassword(String(row.password_hash)), row.id);
+        }
+      }
+      d.exec("COMMIT");
+    } catch (error) {
+      d.close(); // Rolls back the migration if the transaction is still open.
+      throw error;
+    }
     g.__ketchupDb = d;
   }
   return g.__ketchupDb;

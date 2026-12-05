@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { hashPassword, matchesPassword } from "./password";
 import { db } from "./db";
 import type { Avail } from "./schedule";
 
@@ -43,19 +44,19 @@ const EVENT_SELECT = `
 const plain = <T>(r: unknown) => (r ? ({ ...(r as object) } as T) : null);
 
 // ---- users ----
-// Prototype only: passwords are stored and compared as plain text.
-export function createUser(name: string, phone: string, password: string): User | null {
-  const d = db();
-  if (d.prepare("SELECT 1 FROM users WHERE phone = ?").get(phone)) return null;
-  const r = d.prepare("INSERT INTO users (name, phone, password) VALUES (?, ?, ?)").run(name, phone, password);
-  return { id: Number(r.lastInsertRowid), name, phone };
+export async function createUser(name: string, phone: string, password: string): Promise<User | null> {
+  const hash = await hashPassword(password);
+  return plain<User>(db().prepare(
+    `INSERT INTO users (name, phone, password_hash) VALUES (?, ?, ?)
+     ON CONFLICT(phone) DO NOTHING RETURNING id, name, phone`,
+  ).get(name, phone, hash));
 }
 
-export function authenticate(phone: string, password: string): User | null {
-  const row = plain<User & { password: string | null }>(
-    db().prepare("SELECT id, name, phone, password FROM users WHERE phone = ?").get(phone),
+export async function authenticate(phone: string, password: string): Promise<User | null> {
+  const row = plain<User & { password_hash: string | null }>(
+    db().prepare("SELECT id, name, phone, password_hash FROM users WHERE phone = ?").get(phone),
   );
-  if (!row || row.password == null || row.password !== password) return null;
+  if (!row?.password_hash || !(await matchesPassword(password, row.password_hash))) return null;
   return { id: row.id, name: row.name, phone: row.phone };
 }
 

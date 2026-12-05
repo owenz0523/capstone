@@ -1,7 +1,7 @@
-import { NextRequest, NextResponse } from "next/server";
+import { redirectAfterPost } from "@/lib/redirect";
 
-export async function POST(req: NextRequest) {
-  const res = NextResponse.redirect(new URL("/", req.url), 303);
+export async function POST() {
+  const res = redirectAfterPost("/");
   res.cookies.delete("ketchup_session");
   return res;
 }
