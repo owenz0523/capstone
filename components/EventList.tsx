@@ -65,6 +65,7 @@ export default function EventList({ events, empty }: { events: EventSummary[]; e
             </dl>
             <div className="row" style={{ justifyContent: "flex-start", flexWrap: "wrap" }}>
               <Link className="btn btn-primary" href={`/e/${open.code}`}>Open event</Link>
+              {open.isHost && <Link className="btn" href={`/e/${open.code}/edit`}>Edit event</Link>}
               {open.isHost && <CopyButton path={`/e/${open.code}`} label="Copy invite link" />}
               <button className="btn" onClick={() => dialog.current?.close()}>Close</button>
             </div>

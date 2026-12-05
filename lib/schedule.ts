@@ -22,6 +22,10 @@ export interface EventConfig {
   durationMin: number;
 }
 
+export function scheduleKey(cfg: EventConfig, finalDate?: string | null, finalStart?: number | null) {
+  return [cfg.durationMin, cfg.dateStart, cfg.dateEnd, cfg.dayStartMin, cfg.dayEndMin, finalDate, finalStart].join("|");
+}
+
 export interface Participant {
   id: string;
   name: string;
