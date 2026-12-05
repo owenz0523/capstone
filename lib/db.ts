@@ -24,6 +24,27 @@ CREATE TABLE IF NOT EXISTS events (
   final_start_min INTEGER,
   created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
 );
+CREATE TABLE IF NOT EXISTS polls (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  event_id INTEGER NOT NULL REFERENCES events(id) ON DELETE CASCADE,
+  question TEXT NOT NULL,
+  closed INTEGER NOT NULL DEFAULT 0 CHECK (closed IN (0, 1))
+);
+CREATE INDEX IF NOT EXISTS polls_by_event ON polls(event_id);
+CREATE TABLE IF NOT EXISTS poll_options (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  poll_id INTEGER NOT NULL REFERENCES polls(id) ON DELETE CASCADE,
+  label TEXT NOT NULL,
+  UNIQUE (poll_id, label COLLATE NOCASE),
+  UNIQUE (poll_id, id)
+);
+CREATE TABLE IF NOT EXISTS poll_votes (
+  poll_id INTEGER NOT NULL,
+  owner_key TEXT NOT NULL,
+  option_id INTEGER NOT NULL,
+  PRIMARY KEY (poll_id, owner_key),
+  FOREIGN KEY (poll_id, option_id) REFERENCES poll_options(poll_id, id) ON DELETE CASCADE
+);
 CREATE TABLE IF NOT EXISTS invites (
   event_id INTEGER NOT NULL REFERENCES events(id),
   phone TEXT NOT NULL,
@@ -53,6 +74,9 @@ export function db(): DatabaseSync {
       d.exec("PRAGMA secure_delete = ON");
       d.exec("BEGIN IMMEDIATE");
       d.exec(SCHEMA);
+      if (!d.prepare("SELECT 1 FROM pragma_table_info('events') WHERE name = 'description'").get()) {
+        d.exec("ALTER TABLE events ADD COLUMN description TEXT NOT NULL DEFAULT ''");
+      }
       if (d.prepare("SELECT 1 FROM pragma_table_info('users') WHERE name = 'password'").get()) {
         d.exec("ALTER TABLE users RENAME COLUMN password TO password_hash");
         const rows = d.prepare("SELECT id, password_hash FROM users WHERE password_hash IS NOT NULL").all();

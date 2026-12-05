@@ -1,7 +1,7 @@
 import crypto from "node:crypto";
 import { hashPassword, matchesPassword } from "./password";
 import { db } from "./db";
-import type { Avail } from "./schedule";
+import { isValidStart, type Avail, type EventConfig } from "./schedule";
 
 export type User = { id: number; name: string; phone: string };
 
@@ -11,6 +11,7 @@ export type EventRow = {
   hostId: number;
   hostName: string;
   title: string;
+  description: string;
   durationMin: number;
   dateStart: string;
   dateEnd: string;
@@ -35,7 +36,7 @@ export type ResponseRow = {
 type Row = Record<string, any>; // eslint-disable-line @typescript-eslint/no-explicit-any
 
 const EVENT_SELECT = `
-  SELECT e.id, e.code, e.host_id AS hostId, u.name AS hostName, e.title,
+  SELECT e.id, e.code, e.host_id AS hostId, u.name AS hostName, e.title, e.description,
          e.duration_min AS durationMin, e.date_start AS dateStart, e.date_end AS dateEnd,
          e.day_start_min AS dayStartMin, e.day_end_min AS dayEndMin, e.status,
          e.final_date AS finalDate, e.final_start_min AS finalStartMin
@@ -65,26 +66,86 @@ export function getUser(id: number): User | null {
 }
 
 // ---- events ----
-export function createEvent(input: {
+export type EventDetails = EventConfig & {
   hostId: number;
   title: string;
-  durationMin: number;
-  dateStart: string;
-  dateEnd: string;
-  dayStartMin: number;
-  dayEndMin: number;
   invitePhones: string[];
-}): string {
+  description?: string;
+};
+
+export function createEvent(input: EventDetails): string {
   const d = db();
   const code = crypto.randomBytes(5).toString("base64url");
   const r = d
     .prepare(
-      `INSERT INTO events (code, host_id, title, duration_min, date_start, date_end, day_start_min, day_end_min)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+      `INSERT INTO events (code, host_id, title, description, duration_min, date_start, date_end, day_start_min, day_end_min)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
     )
-    .run(code, input.hostId, input.title, input.durationMin, input.dateStart, input.dateEnd, input.dayStartMin, input.dayEndMin);
+    .run(code, input.hostId, input.title, input.description ?? "", input.durationMin, input.dateStart, input.dateEnd, input.dayStartMin, input.dayEndMin);
   addInvites(Number(r.lastInsertRowid), input.invitePhones);
   return code;
+}
+
+export function editRevision(event: EventRow, phones: string[]) {
+  return crypto.createHash("sha256").update(JSON.stringify([event, phones])).digest("hex");
+}
+
+export function updateEvent(code: string, revision: string, input: EventDetails, date: string, start: number | null) {
+  const d = db();
+  d.exec("BEGIN IMMEDIATE");
+  let committed = false;
+  try {
+    const event = getEventByCode(code);
+    if (!event || event.hostId !== input.hostId) return "Only the host can edit this event.";
+    if (revision !== editRevision(event, listInvitePhones(event.id))) {
+      return "The event details changed while you were editing. Reload to see the latest version.";
+    }
+    const confirmed = event.status === "confirmed";
+    if (confirmed && (start === null || !isValidStart(input, date, start))) {
+      return "Choose a confirmed time that fits the new date window, hours, and duration.";
+    }
+    d.prepare(`UPDATE events SET title=?, description=?, duration_min=?, date_start=?, date_end=?,
+      day_start_min=?, day_end_min=?, final_date=?, final_start_min=? WHERE id=? AND host_id=?`)
+      .run(input.title, input.description ?? "", input.durationMin, input.dateStart, input.dateEnd,
+        input.dayStartMin, input.dayEndMin, confirmed ? date : null, confirmed ? start : null, event.id, input.hostId);
+    d.prepare("DELETE FROM invites WHERE event_id = ?").run(event.id);
+    addInvites(event.id, input.invitePhones);
+
+    if (confirmed && (event.finalDate !== date || event.finalStartMin !== start || event.durationMin !== input.durationMin)) {
+      d.prepare("UPDATE responses SET rsvp=NULL WHERE event_id=?").run(event.id);
+    }
+    if (event.dateStart !== input.dateStart || event.dateEnd !== input.dateEnd ||
+        event.dayStartMin !== input.dayStartMin || event.dayEndMin !== input.dayEndMin) {
+      const update = d.prepare("UPDATE responses SET avail=?, has_availability=? WHERE id=?");
+      for (const row of listResponses(event.id).filter(r => r.hasAvailability)) {
+        const avail = fitAvailability(row.avail, event, input);
+        update.run(JSON.stringify(avail), Object.keys(avail).length ? 1 : 0, row.id);
+      }
+    }
+    d.exec("COMMIT");
+    committed = true;
+    return null;
+  } finally {
+    if (!committed) d.exec("ROLLBACK");
+  }
+}
+
+// A previous “all day” response covers only the hours the guest originally saw.
+function fitAvailability(avail: Avail, old: EventConfig, next: EventConfig): Avail {
+  const out: Avail = {};
+  for (const [date, day] of Object.entries(avail)) {
+    if (date < next.dateStart || date > next.dateEnd) continue;
+    const ranges = [...(day.ranges ?? [])];
+    let all = day.all;
+    if (all && (old.dayStartMin > next.dayStartMin || old.dayEndMin < next.dayEndMin)) {
+      ranges.push({ start: old.dayStartMin, end: old.dayEndMin, status: all });
+      all = undefined;
+    }
+    const kept = ranges.map(r => ({ ...r, start: Math.max(r.start, next.dayStartMin), end: Math.min(r.end, next.dayEndMin) }))
+      .filter(r => r.start < r.end);
+    if (all || kept.length) out[date] = { all, ranges: kept };
+  }
+  return out;
 }
 
 export function addInvites(eventId: number, phones: string[]) {
