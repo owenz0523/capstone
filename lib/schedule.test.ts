@@ -126,6 +126,27 @@ describe("rankOptions", () => {
     expect(second.maybe.map((p) => p.id)).toEqual(["b"]);
   });
 
+  it("prioritizes must-attend guests who are free for the full event", () => {
+    const required = { ...person("required", {
+      [D1]: { all: "maybe" },
+      [D2]: { all: "free" },
+    }), required: true };
+    const pending = { ...person("pending", {}), required: true, unanswered: true };
+    const others = [person("a", { [D1]: { all: "free" } }), person("b", { [D1]: { all: "free" } })];
+    const [first, second] = rankOptions(cfg(), [required, pending, ...others]);
+
+    expect(first.date).toBe(D2);
+    expect(first.requiredMissing.map((p) => p.id)).toEqual(["pending"]);
+    expect(first.no.map((p) => p.id)).toEqual(["a", "b"]);
+    expect(second.requiredMissing.map((p) => p.id)).toEqual(["required", "pending"]);
+  });
+
+  it("keeps equally ranked runs separate across an off-grid gap", () => {
+    const a = person("a", rng(D1, [600, 631], [633, 670]));
+    const options = rankOptions(cfg({ durationMin: 5 }), [a]);
+    expect(options.map((o) => [o.start, o.latestStart])).toEqual([[600, 626], [633, 665]]);
+  });
+
   it("never schedules past the end of the day", () => {
     const ps = [person("a", { [D1]: { all: "free" } })];
     const ranked = rankOptions(cfg({ dayEndMin: 12 * H, durationMin: 2 * H }), ps);

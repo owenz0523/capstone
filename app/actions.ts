@@ -4,19 +4,32 @@ import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 import { parsePhones, normalizePhone } from "@/lib/phone";
 import { currentUser, viewer } from "@/lib/session";
-import { isValidStart, sanitizeAvail, scheduleKey } from "@/lib/schedule";
+import { dateRange, isValidStart, sanitizeAvail, scheduleKey } from "@/lib/schedule";
 import {
   addInvites,
   confirmEvent,
   createEvent,
+  eventIdentity,
   getEventByCode,
   updateEvent,
+  listInvites,
+  listResponses,
   saveResponse,
   saveRsvp,
+  updatePlanning,
 } from "@/lib/store";
 
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 const MAX_DAYS = 14;
+const MS_PER_DAY = 86_400_000;
+
+function validDate(date: string): boolean {
+  return DATE_RE.test(date) && dateRange(date, date)[0] === date;
+}
+
+function windowDays(start: string, end: string): number {
+  return (Date.parse(end) - Date.parse(start)) / MS_PER_DAY + 1;
+}
 
 /** "HH:MM" -> minutes from midnight, or null. */
 function parseTime(s: string): number | null {
@@ -26,7 +39,7 @@ function parseTime(s: string): number | null {
   return Number(m[2]) < 60 && v <= 24 * 60 ? v : null;
 }
 
-export type FormState = { error?: string } | null;
+export type FormState = { error?: string; saved?: true } | null;
 
 async function saveEventForm(edit: { code: string; revision: string } | null, fd: FormData): Promise<FormState> {
   const user = await currentUser();
@@ -101,13 +114,41 @@ export async function editEventAction(code: string, revision: string, _prev: For
   return saveEventForm({ code, revision }, fd);
 }
 
-export async function addInvitesAction(fd: FormData) {
+export async function addInvitesAction(_prev: FormState, fd: FormData): Promise<FormState> {
   const user = await currentUser();
   const code = String(fd.get("code") ?? "");
   const event = getEventByCode(code);
-  if (!user || !event || event.hostId !== user.id) return;
-  addInvites(event.id, parsePhones(String(fd.get("phones") ?? "")));
+  if (!user || !event || event.hostId !== user.id) return { error: "Only the host can add invites." };
+  const phones = parsePhones(String(fd.get("phones") ?? ""));
+  const guestName = String(fd.get("guestName") ?? "").trim().slice(0, 60);
+  if (!phones.length) return { error: "Enter a valid phone number." };
+  if (guestName && phones.length !== 1) return { error: "Enter one phone number when adding a guest name." };
+  addInvites(event.id, phones, guestName || undefined);
   revalidatePath(`/e/${code}`);
+  return null;
+}
+
+export async function updatePlanningAction(_prev: FormState, fd: FormData): Promise<FormState> {
+  const user = await currentUser();
+  const code = String(fd.get("code") ?? "");
+  const event = getEventByCode(code);
+  if (!user || !event || event.hostId !== user.id || event.status !== "open")
+    return { error: "Only the host can update an open event." };
+
+  const dateEnd = String(fd.get("dateEnd") ?? "");
+  const deadline = String(fd.get("deadline") ?? "");
+  if (!validDate(dateEnd) || dateEnd < event.dateEnd)
+    return { error: "The last date must be on or after the current last date." };
+  if (windowDays(event.dateStart, dateEnd) > MAX_DAYS)
+    return { error: `The extended date window can cover at most ${MAX_DAYS} days.` };
+  if (deadline && (!validDate(deadline) || deadline > dateEnd))
+    return { error: "Choose a response deadline on or before the last event date." };
+  const required = fd.getAll("required").map(String);
+  const requiredPhones = required.filter((key) => key.startsWith("phone:")).map((key) => key.slice(6));
+  const requiredResponses = required.filter((key) => /^response:\d+$/.test(key)).map((key) => Number(key.slice(9)));
+  updatePlanning(event.id, dateEnd, deadline || null, requiredPhones, requiredResponses);
+  revalidatePath(`/e/${code}`);
+  return { saved: true };
 }
 
 export type ResponseInput = {
@@ -115,6 +156,7 @@ export type ResponseInput = {
   name: string;
   avail: unknown;
   schedule: string;
+  invite?: string;
 };
 
 export async function saveResponseAction(input: ResponseInput): Promise<{ error?: string; ok?: true }> {
@@ -129,13 +171,16 @@ export async function saveResponseAction(input: ResponseInput): Promise<{ error?
   const avail = sanitizeAvail(input.avail, event);
   if (!Object.keys(avail).length) return { error: "Mark at least one time you're available." };
 
-  saveResponse({
+  const identity = eventIdentity(listInvites(event.id), listResponses(event.id), user, ownerKey, input.invite);
+  if (input.invite && !identity.invite) return { error: "This personal invite link is invalid." };
+  const saved = saveResponse({
     eventId: event.id,
-    ownerKey: ownerKey!,
-    userId: user?.id ?? null,
+    ownerKey: identity.ownerKey!,
+    userId: identity.userId,
     name,
     avail,
   });
+  if (!saved) return { error: "Availability responses are closed." };
   revalidatePath(`/e/${input.code}`);
   return { ok: true };
 }
@@ -145,13 +190,13 @@ export async function confirmAction(input: { code: string; date: string; start: 
   const event = getEventByCode(input.code);
   if (!user || !event || event.hostId !== user.id) return { error: "Only the host can confirm." };
   if (!isValidStart(event, input.date, input.start)) return { error: "That time isn't valid for this event." };
-  confirmEvent(event.id, input.date, input.start);
+  if (!confirmEvent(event.id, input.date, input.start)) return { error: "This event is already confirmed." };
   revalidatePath(`/e/${input.code}`);
   revalidatePath("/home");
   return { ok: true as const };
 }
 
-export async function rsvpAction(input: { code: string; rsvp: "going" | "not_going"; name?: string; schedule: string }) {
+export async function rsvpAction(input: { code: string; rsvp: "going" | "not_going"; name?: string; schedule: string; invite?: string }) {
   const { user, ownerKey } = await viewer({ create: true });
   const event = getEventByCode(input.code);
   if (!event || event.status !== "confirmed") return { error: "RSVPs open once the event is confirmed." };
@@ -159,9 +204,11 @@ export async function rsvpAction(input: { code: string; rsvp: "going" | "not_goi
     return { error: "The event time changed. Reload before sending your RSVP." };
   }
   if (input.rsvp !== "going" && input.rsvp !== "not_going") return { error: "Invalid RSVP." };
-  const name = (user?.name ?? input.name ?? "").trim().slice(0, 60);
+  const identity = eventIdentity(listInvites(event.id), listResponses(event.id), user, ownerKey, input.invite);
+  if (input.invite && !identity.invite) return { error: "This personal invite link is invalid." };
+  const name = (identity.response?.name || input.name?.trim() || (!input.invite ? user?.name : "") || "").slice(0, 60);
   if (!name) return { error: "Enter your name." };
-  saveRsvp({ eventId: event.id, ownerKey: ownerKey!, userId: user?.id ?? null, name, rsvp: input.rsvp });
+  saveRsvp({ eventId: event.id, ownerKey: identity.ownerKey!, userId: identity.userId, name, rsvp: input.rsvp });
   revalidatePath(`/e/${input.code}`);
   return { ok: true as const };
 }

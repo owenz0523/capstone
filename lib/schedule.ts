@@ -30,6 +30,8 @@ export interface Participant {
   id: string;
   name: string;
   avail: Avail;
+  required?: boolean;
+  unanswered?: boolean;
 }
 
 export interface TimeOption {
@@ -41,6 +43,7 @@ export interface TimeOption {
   free: { id: string; name: string }[];
   maybe: { id: string; name: string }[];
   no: { id: string; name: string }[];
+  requiredMissing: { id: string; name: string }[];
   /** free + maybe */
   attendance: number;
 }
@@ -109,12 +112,13 @@ export function evaluate(
 const idsKey = (xs: { id: string }[]) => xs.map((x) => x.id).sort().join(",");
 
 /**
- * Rank candidate start times by how many people can attend (free or maybe),
- * not all-or-nothing. Ties: more "free" first, then earliest. Options where
+ * Prioritize definite availability for required guests, then total attendance
+ * (free or maybe). Ties: more "free" first, then earliest. Options where
  * nobody can attend are dropped. Consecutive starts with identical attendees
  * collapse into one option with a `latestStart`.
  */
 export function rankOptions(cfg: EventConfig, participants: Participant[]): TimeOption[] {
+  const required = participants.filter((p) => p.required);
   const lastStart = cfg.dayEndMin - cfg.durationMin;
   const collapsed: TimeOption[] = [];
 
@@ -127,7 +131,9 @@ export function rankOptions(cfg: EventConfig, participants: Participant[]): Time
     for (const p of participants) {
       for (const seg of segments(p.avail[date], cfg)) {
         cand.add(seg.start);
+        cand.add(seg.start - 1);
         cand.add(seg.end - cfg.durationMin);
+        cand.add(seg.end - cfg.durationMin + 1);
       }
     }
     const starts = [...cand]
@@ -140,6 +146,7 @@ export function rankOptions(cfg: EventConfig, participants: Participant[]): Time
       const maybe: TimeOption["maybe"] = [];
       const no: TimeOption["no"] = [];
       for (const p of participants) {
+        if (p.unanswered) continue;
         const who = { id: p.id, name: p.name };
         const r = evaluate(p.avail, date, start, start + cfg.durationMin, cfg);
         (r === "free" ? free : r === "maybe" ? maybe : no).push(who);
@@ -161,6 +168,7 @@ export function rankOptions(cfg: EventConfig, participants: Participant[]): Time
         maybe,
         no,
         attendance: free.length + maybe.length,
+        requiredMissing: required.filter((p) => !free.some((person) => person.id === p.id)).map(({ id, name }) => ({ id, name })),
       };
       collapsed.push(prev);
     }
@@ -168,6 +176,7 @@ export function rankOptions(cfg: EventConfig, participants: Participant[]): Time
 
   return collapsed.sort(
     (a, b) =>
+      a.requiredMissing.length - b.requiredMissing.length ||
       b.attendance - a.attendance ||
       b.free.length - a.free.length ||
       a.date.localeCompare(b.date) ||
