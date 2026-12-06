@@ -4,11 +4,6 @@ export function fmtTime(min: number): string {
   return `${h % 12 || 12}${m ? ":" + String(m).padStart(2, "0") : ":00"} ${h >= 12 ? "PM" : "AM"}`;
 }
 
-export function fmtHour(min: number): string {
-  const h = Math.floor(min / 60) % 24;
-  return `${h % 12 || 12} ${h >= 12 ? "PM" : "AM"}`;
-}
-
 export function fmtDate(d: string, long = false): string {
   return new Date(d + "T00:00:00Z").toLocaleDateString("en-US", {
     weekday: "short",
@@ -17,6 +12,12 @@ export function fmtDate(d: string, long = false): string {
     year: long ? "numeric" : undefined,
     timeZone: "UTC",
   });
+}
+
+/** Short month and day number, e.g. { month: "Dec", day: 9 }. */
+export function dateParts(d: string) {
+  const date = new Date(d + "T00:00:00Z");
+  return { month: date.toLocaleDateString("en-US", { month: "short", timeZone: "UTC" }), day: date.getUTCDate() };
 }
 
 export function fmtDuration(min: number): string {
