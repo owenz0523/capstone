@@ -9,7 +9,7 @@ import { isValidStart, sanitizeAvail, scheduleKey } from "@/lib/schedule";
 import { currentUser, viewer } from "@/lib/session";
 import {
   addInvites, confirmEvent, createEvent, getEventByCode, listInvites, listResponses,
-  removeInvite, saveResponse, saveRsvp, setInviteRequired, updateEvent,
+  removeInvite, removeResponse, saveResponse, saveRsvp, setInviteRequired, setResponseRequired, updateEvent,
 } from "@/lib/store";
 
 export type FormState = { error?: string } | null;
@@ -77,7 +77,7 @@ async function saveEventForm(code: string | null, fd: FormData): Promise<FormSta
     responseDeadline: deadline || null,
   };
   if (code) {
-    const error = updateEvent(code, details, String(fd.get("finalDate") ?? ""), parseTime(String(fd.get("finalStart") ?? "")));
+    const error = updateEvent(code, String(fd.get("revision") ?? ""), details, String(fd.get("finalDate") ?? ""), parseTime(String(fd.get("finalStart") ?? "")));
     if (error) return { error };
     revalidatePath("/home");
   } else {
@@ -122,17 +122,22 @@ export async function addGuestsAction(code: string, _prev: FormState, fd: FormDa
   return null;
 }
 
-export async function removeGuestAction(code: string, phone: string) {
+/** A guest is either invited by phone number or joined through the shared link (a response). */
+export type GuestRef = { phone: string } | { response: number };
+
+export async function removeGuestAction(code: string, who: GuestRef) {
   const event = await hostedEvent(code);
   if (!event) return;
-  removeInvite(event.id, phone);
+  if ("phone" in who) removeInvite(event.id, who.phone);
+  else removeResponse(event.id, who.response);
   revalidatePath(`/e/${code}`);
 }
 
-export async function setRequiredAction(code: string, phone: string, required: boolean) {
+export async function setRequiredAction(code: string, who: GuestRef, required: boolean) {
   const event = await hostedEvent(code);
   if (!event) return;
-  setInviteRequired(event.id, phone, required);
+  if ("phone" in who) setInviteRequired(event.id, who.phone, required);
+  else setResponseRequired(event.id, who.response, required);
   revalidatePath(`/e/${code}`);
 }
 

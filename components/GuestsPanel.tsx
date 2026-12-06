@@ -1,20 +1,22 @@
 "use client";
 import { useActionState, useTransition } from "react";
-import { addGuestsAction, removeGuestAction, setRequiredAction } from "@/app/actions";
+import { addGuestsAction, removeGuestAction, setRequiredAction, type GuestRef } from "@/app/actions";
 import CopyButton from "./CopyButton";
 
 export type GuestRow = {
-  phone: string; label: string; path: string; required: boolean;
+  who: GuestRef; label: string;
+  /** Personal link; people who joined through the shared link don't have one. */
+  path: string | null; required: boolean;
   /** Whether they've answered what the event currently asks: availability while planning, RSVP once confirmed. */
   responded: boolean; status: string;
 };
 
 const initial = (label: string) => label.replace(/[^\p{L}\p{N}]/gu, "")[0]?.toUpperCase() ?? "#";
 
-/** Host-only: the shared link, plus the people invited by phone number and their personal links. */
-export default function GuestsPanel({ code, shareLabel, title, deadline, confirmed, guests, walkIns }: {
+/** Host-only: the shared link, plus everyone taking part: invited by phone number, or joined through the link. */
+export default function GuestsPanel({ code, shareLabel, title, deadline, confirmed, guests }: {
   code: string; shareLabel: string; title: string; deadline: string | null; confirmed: boolean;
-  guests: GuestRow[]; walkIns: number;
+  guests: GuestRow[];
 }) {
   const path = `/e/${code}`;
   const [state, add, adding] = useActionState(addGuestsAction.bind(null, code), null);
@@ -28,10 +30,7 @@ export default function GuestsPanel({ code, shareLabel, title, deadline, confirm
           <a className="link-box" href={path}>{shareLabel}</a>
           <CopyButton path={path} label="Copy invite link" />
         </div>
-        <p className="muted small">
-          No account needed to respond.
-          {walkIns > 0 && ` ${walkIns} so far via this link.`}
-        </p>
+        <p className="muted small">No account needed to respond.</p>
       </div>
 
       <form action={add} className="stack-sm">
@@ -55,7 +54,7 @@ export default function GuestsPanel({ code, shareLabel, title, deadline, confirm
       {guests.length > 0 && (
         <div>
           {guests.map((guest) => (
-            <div key={guest.phone} className="guest-row">
+            <div key={"phone" in guest.who ? guest.who.phone : `r${guest.who.response}`} className="guest-row">
               <span className={`avatar ${guest.responded ? "done" : ""}`} aria-hidden="true">{initial(guest.label)}</span>
               <div className="guest-name">
                 <strong>{guest.label}</strong>
@@ -66,12 +65,14 @@ export default function GuestsPanel({ code, shareLabel, title, deadline, confirm
               <div className="cluster guest-actions" style={{ gap: 6 }}>
                 {!confirmed && (
                   <button className="chip chip-sm" aria-pressed={guest.required} disabled={pending}
-                    onClick={() => run(() => setRequiredAction(code, guest.phone, !guest.required))}>
+                    onClick={() => run(() => setRequiredAction(code, guest.who, !guest.required))}>
                     Must attend
                   </button>
                 )}
-                <CopyButton path={guest.path} label="Copy link" />
-                {!confirmed && !guest.responded && (
+                {guest.path && !guest.responded && (
+                  <CopyButton path={guest.path} label="Copy link" />
+                )}
+                {guest.path && !confirmed && !guest.responded && (
                   <CopyButton
                     path={guest.path}
                     label="Copy reminder"
@@ -79,7 +80,7 @@ export default function GuestsPanel({ code, shareLabel, title, deadline, confirm
                   />
                 )}
                 <button className="icon-btn" aria-label={`Remove ${guest.label}`} title="Remove" disabled={pending}
-                  onClick={() => window.confirm(`Remove ${guest.label}?`) && run(() => removeGuestAction(code, guest.phone))}>
+                  onClick={() => window.confirm(`Remove ${guest.label}?${guest.responded ? " Their reply will be deleted too." : ""}`) && run(() => removeGuestAction(code, guest.who))}>
                   ×
                 </button>
               </div>

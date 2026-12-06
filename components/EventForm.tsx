@@ -6,7 +6,7 @@ import { toTimeInput } from "@/lib/format";
 import type { EventRow } from "@/lib/store";
 
 /** Creates an event, or edits `event` when given. */
-export default function EventForm({ event, today, weekAhead }: { event?: EventRow; today?: string; weekAhead?: string }) {
+export default function EventForm({ event, revision, today, weekAhead }: { event?: EventRow; revision?: string; today?: string; weekAhead?: string }) {
   const [state, action, pending] = useActionState(
     event ? editEventAction.bind(null, event.code) : createEventAction, null,
   );
@@ -22,6 +22,7 @@ export default function EventForm({ event, today, weekAhead }: { event?: EventRo
       className="card stack"
       style={{ gap: 24 }}
     >
+      {revision && <input type="hidden" name="revision" value={revision} />}
       <label className="field">
         Event title
         <input className="input" name="title" defaultValue={event?.title} placeholder="e.g. End-of-term dinner" required maxLength={100} />

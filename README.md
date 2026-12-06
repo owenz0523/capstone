@@ -22,7 +22,7 @@ npm test
 npm run typecheck
 ```
 
-Data lives in a local SQLite file, `ketchup.db`. Delete it to reset, and delete it after pulling a change that alters the schema (the app will tell you).
+Data lives in a local SQLite file, `ketchup.db`. Databases from earlier versions (including ones with plain-text passwords) are upgraded in place on first start, so existing accounts and events are kept. Delete the file to reset.
 
 Set `SESSION_SECRET` in production. Without it, sessions are signed with a public development key.
 

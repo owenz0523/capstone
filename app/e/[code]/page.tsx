@@ -8,13 +8,18 @@ import { Polls } from "@/components/Polls";
 import ResponseForm from "@/components/ResponseForm";
 import RsvpButtons from "@/components/RsvpButtons";
 import { dateParts, fmtDate, fmtDuration, fmtRange } from "@/lib/format";
-import { buildGuests, eventIdentity } from "@/lib/guests";
+import { buildGuests, eventIdentity, walkIns } from "@/lib/guests";
 import { listPolls } from "@/lib/polls";
 import { rankOptions, scheduleKey } from "@/lib/schedule";
 import { viewer } from "@/lib/session";
 import { getEventByCode, listInvites, listResponses } from "@/lib/store";
 
 export const metadata = { referrer: "no-referrer", robots: { index: false, follow: false } };
+
+function guestStatus(confirmed: boolean, responded: boolean, rsvp: "going" | "not_going" | null | undefined) {
+  if (!confirmed) return responded ? "Responded" : "No response yet";
+  return rsvp === "going" ? "Going" : rsvp === "not_going" ? "Not going" : "No RSVP yet";
+}
 
 export default async function EventPage({ params, searchParams }: {
   params: Promise<{ code: string }>;
@@ -44,9 +49,11 @@ export default async function EventPage({ params, searchParams }: {
   // Host-only: who was invited, who hasn't replied, and the ranked times.
   const guests = isHost ? buildGuests(invites, responses) : [];
   const unanswered = guests.filter((g) => !g.responded);
-  const invitedResponseIds = new Set(guests.map((g) => g.response?.id));
-  const walkIns = withAvail.filter((r) => r.userId !== event.hostId && !invitedResponseIds.has(r.id)).length;
-  const mustAttendIds = new Set(guests.filter((g) => g.required).map((g) => g.response?.id));
+  const joined = isHost ? walkIns(guests, responses, event.hostId) : [];
+  const mustAttendIds = new Set([
+    ...guests.filter((g) => g.required).map((g) => g.response?.id),
+    ...joined.filter((r) => r.required).map((r) => r.id),
+  ]);
   const options = isHost
     ? rankOptions(event, [
         ...withAvail.map((r) => ({ id: String(r.id), name: r.name, avail: r.avail, required: mustAttendIds.has(r.id) })),
@@ -136,14 +143,23 @@ export default async function EventPage({ params, searchParams }: {
             title={event.title}
             deadline={event.responseDeadline}
             confirmed={confirmed}
-            walkIns={walkIns}
-            guests={guests.map((g) => {
-              const rsvp = g.response?.rsvp;
-              const responded = confirmed ? Boolean(rsvp) : g.responded;
-              const status = !confirmed ? (responded ? "Responded" : "No response yet")
-                : rsvp === "going" ? "Going" : rsvp === "not_going" ? "Not going" : "No RSVP yet";
-              return { phone: g.phone, label: g.label, path: `${path}?invite=${g.token}`, required: g.required, responded, status };
-            })}
+            guests={[
+              ...guests.map((g) => {
+                const rsvp = g.response?.rsvp;
+                const responded = confirmed ? Boolean(rsvp) : g.responded;
+                return {
+                  who: { phone: g.phone }, label: g.label, path: `${path}?invite=${g.token}`, required: g.required, responded,
+                  status: guestStatus(confirmed, responded, rsvp),
+                };
+              }),
+              ...joined.map((r) => {
+                const responded = confirmed ? Boolean(r.rsvp) : r.hasAvailability;
+                return {
+                  who: { response: r.id }, label: r.name, path: null, required: r.required, responded,
+                  status: guestStatus(confirmed, responded, r.rsvp),
+                };
+              }),
+            ]}
           />
         )}
 

@@ -33,6 +33,8 @@ export type ResponseRow = {
   avail: Avail;
   hasAvailability: boolean;
   rsvp: "going" | "not_going" | null;
+  /** Host-set "must attend" for people who joined without an invite. Invited guests use the invite's flag. */
+  required: boolean;
 };
 
 export type Invite = {
@@ -117,17 +119,27 @@ export function listInvited(user: User): EventRow[] {
   ).all(user.id, user.phone));
 }
 
+/** Changes whenever the editable details change, so a stale edit form can be detected. */
+export function editRevision(e: EventRow) {
+  const { title, description, durationMin, dateStart, dateEnd, dayStartMin, dayEndMin,
+    responseDeadline, status, finalDate, finalStartMin } = e;
+  return crypto.createHash("sha256").update(JSON.stringify(
+    [title, description, durationMin, dateStart, dateEnd, dayStartMin, dayEndMin, responseDeadline, status, finalDate, finalStartMin],
+  )).digest("hex");
+}
+
 /**
  * Edits an event. Guest availability is trimmed to the new dates and hours, and RSVPs are
  * cleared if the confirmed time changes. Returns an error message, or null on success.
  */
-export function updateEvent(code: string, input: EventDetails, finalDate: string, finalStart: number | null) {
+export function updateEvent(code: string, revision: string, input: EventDetails, finalDate: string, finalStart: number | null) {
   const d = db();
   d.exec("BEGIN IMMEDIATE");
   let committed = false;
   try {
     const event = getEventByCode(code);
     if (!event || event.hostId !== input.hostId) return "Only the host can edit this event.";
+    if (revision !== editRevision(event)) return "This event was changed while you were editing. Reload to see the latest version.";
     const confirmed = event.status === "confirmed";
     if (confirmed && (finalStart === null || !isValidStart(input, finalDate, finalStart))) {
       return "Choose a confirmed time that fits the new date window, hours, and duration.";
@@ -193,8 +205,31 @@ export function addInvites(eventId: number, phones: string[], guestName?: string
   for (const phone of phones) stmt.run(eventId, phone, guestName ?? null);
 }
 
+/** Removes a guest along with their reply, so they stop counting toward the best times and RSVPs. */
 export function removeInvite(eventId: number, phone: string) {
-  db().prepare("DELETE FROM invites WHERE event_id = ? AND phone = ?").run(eventId, phone);
+  const d = db();
+  const invite = d.prepare("SELECT token FROM invites WHERE event_id = ? AND phone = ?").get(eventId, phone) as { token: string } | undefined;
+  if (!invite) return;
+  d.exec("BEGIN IMMEDIATE");
+  try {
+    d.prepare(
+      "DELETE FROM responses WHERE event_id = ? AND (owner_key = ? OR user_id = (SELECT id FROM users WHERE phone = ?))",
+    ).run(eventId, `i:${invite.token}`, phone);
+    d.prepare("DELETE FROM invites WHERE event_id = ? AND phone = ?").run(eventId, phone);
+    d.exec("COMMIT");
+  } catch (error) {
+    d.exec("ROLLBACK");
+    throw error;
+  }
+}
+
+/** Removes someone who joined through the shared link, along with their reply. */
+export function removeResponse(eventId: number, responseId: number) {
+  db().prepare("DELETE FROM responses WHERE event_id = ? AND id = ?").run(eventId, responseId);
+}
+
+export function setResponseRequired(eventId: number, responseId: number, required: boolean) {
+  db().prepare("UPDATE responses SET required = ? WHERE event_id = ? AND id = ?").run(required ? 1 : 0, eventId, responseId);
 }
 
 export function setInviteRequired(eventId: number, phone: string, required: boolean) {
@@ -212,13 +247,13 @@ export function listInvites(eventId: number): Invite[] {
 // ---- responses ----
 const RESPONSE_SELECT = `
   SELECT r.id, r.owner_key AS ownerKey, r.user_id AS userId, u.phone AS phone, r.name, r.avail,
-         r.has_availability AS hasAvailability, r.rsvp
+         r.has_availability AS hasAvailability, r.rsvp, r.required
   FROM responses r LEFT JOIN users u ON u.id = r.user_id`;
 
 export function listResponses(eventId: number): ResponseRow[] {
-  return plainAll<ResponseRow & { avail: string }>(
+  return plainAll<Omit<ResponseRow, "avail" | "required"> & { avail: string; required: number }>(
     db().prepare(`${RESPONSE_SELECT} WHERE r.event_id = ? ORDER BY r.id`).all(eventId),
-  ).map((r) => ({ ...r, avail: JSON.parse(r.avail), hasAvailability: !!r.hasAvailability }));
+  ).map((r) => ({ ...r, avail: JSON.parse(r.avail), hasAvailability: !!r.hasAvailability, required: !!r.required }));
 }
 
 type Responder = { eventId: number; ownerKey: string; userId: number | null; name: string };

@@ -53,3 +53,22 @@ it("validates polls, keeps one vote per guest, and deletes votes with the poll",
   expect(db().prepare("SELECT * FROM poll_votes").all()).toEqual([]);
   expect(db().prepare("PRAGMA foreign_key_check").all()).toEqual([]);
 });
+
+it("never reuses ids, so a stale poll can't vote in its replacement", async () => {
+  const c = code();
+  const { id } = getEventByCode(c)!;
+  vi.mocked(currentUser).mockResolvedValue(host);
+  await createPollAction(c, null, form({ question: "Old?", options: "A\nB" }));
+  const old = listPolls(id, null)[0];
+  await deletePollAction(c, old.id);
+  await createPollAction(c, null, form({ question: "New?", options: "C\nD" }));
+  const fresh = listPolls(id, null)[0];
+  expect(fresh.id).not.toBe(old.id);
+  expect(fresh.options.map((o) => o.id)).not.toContain(old.options[0].id);
+
+  // A vote from the old poll's open tab is rejected instead of landing on the new poll.
+  vi.mocked(viewer).mockResolvedValue({ user: null, ownerKey: "g:late" });
+  await votePollAction(c, old.id, old.options[0].id);
+  expect(listPolls(id, "g:late")[0].choice).toBeNull();
+  expect(listPolls(id, null)[0].total).toBe(0);
+});

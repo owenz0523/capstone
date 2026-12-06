@@ -53,3 +53,9 @@ export function buildGuests(invites: Invite[], responses: ResponseRow[]): Guest[
       ? { ...guest, label: `${guest.label} (ending in ${guest.phone.slice(-4)})` }
       : guest);
 }
+
+/** People who joined through the shared link: everyone with a reply who wasn't invited, except the host. */
+export function walkIns(guests: Guest[], responses: ResponseRow[], hostId: number): ResponseRow[] {
+  const invited = new Set(guests.map((g) => g.response?.id));
+  return responses.filter((r) => r.userId !== hostId && !invited.has(r.id));
+}

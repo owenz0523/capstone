@@ -6,7 +6,7 @@ import type { Invite, ResponseRow } from "./store";
 const invite = (phone: string, extra: Partial<Invite> = {}): Invite =>
   ({ phone, token: `tok${phone.slice(-4)}`, guestName: null, required: false, userId: null, ...extra });
 const response = (extra: Partial<ResponseRow>): ResponseRow =>
-  ({ id: 1, ownerKey: "g:x", userId: null, phone: null, name: "Someone", avail: {}, hasAvailability: true, rsvp: null, ...extra });
+  ({ id: 1, ownerKey: "g:x", userId: null, phone: null, name: "Someone", avail: {}, hasAvailability: true, rsvp: null, required: false, ...extra });
 
 const alex = invite("+15195550101", { guestName: "Alex" });
 const sam = { id: 7, name: "Sam", phone: "+15195550101" };

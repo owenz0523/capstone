@@ -2,7 +2,7 @@ import { notFound, redirect } from "next/navigation";
 import EventForm from "@/components/EventForm";
 import Header from "@/components/Header";
 import { currentUser } from "@/lib/session";
-import { getEventByCode } from "@/lib/store";
+import { editRevision, getEventByCode } from "@/lib/store";
 
 export default async function EditEvent({ params }: { params: Promise<{ code: string }> }) {
   const { code } = await params;
@@ -15,7 +15,7 @@ export default async function EditEvent({ params }: { params: Promise<{ code: st
       <Header />
       <main className="container page page-narrow">
         <h1>Edit event</h1>
-        <EventForm event={event} />
+        <EventForm event={event} revision={editRevision(event)} />
       </main>
     </>
   );
