@@ -24,14 +24,16 @@ export default async function Login({
   return (
     <>
       <Header />
-      <main className="container" style={{ maxWidth: 440 }}>
+      <main className="container page auth">
         <form
-          className="card"
-          style={{ display: "grid", gap: 16 }}
+          className="card stack"
           action={signup ? "/api/auth/signup" : "/api/auth/login"}
           method="post"
         >
-          <h1 style={{ fontSize: 28 }}>{signup ? "Create your account" : "Welcome back"}</h1>
+          <div className="stack-sm">
+            <h1>{signup ? "Create your account" : "Welcome back"}</h1>
+            <p className="muted">{signup ? "Host events and keep them all in one place." : "Pick up where you left off."}</p>
+          </div>
           {sp.error && <p className="error" role="alert">{ERRORS[sp.error] ?? "Something went wrong."}</p>}
           <input type="hidden" name="next" value={next} />
           {signup && (
@@ -46,7 +48,7 @@ export default async function Login({
             <input className="input" name="password" type="password" required autoComplete={signup ? "new-password" : "current-password"} />
           </label>
           <button className="btn btn-primary" type="submit">{signup ? "Sign up" : "Log in"}</button>
-          <p className="muted" style={{ margin: 0, textAlign: "center" }}>
+          <p className="muted small" style={{ textAlign: "center" }}>
             {signup ? "Already have an account? " : "New here? "}
             <Link href={other}>{signup ? "Log in" : "Sign up"}</Link>
           </p>

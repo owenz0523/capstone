@@ -1,31 +1,28 @@
 "use client";
 import { useState } from "react";
 
-export default function CopyButton({ path, label = "Copy link", message }: { path: string; label?: string; message?: string }) {
-  const [done, setDone] = useState(false);
+/** Copies a link (made absolute) to the clipboard, optionally after a short message. */
+export default function CopyButton({ path, label = "Copy link", message }: {
+  path: string; label?: string; message?: string;
+}) {
+  const [copied, setCopied] = useState(false);
   return (
     <button
       type="button"
-      className="btn"
-      aria-label={done ? `${label} (copied)` : label}
-      onBlur={() => setDone(false)}
+      className="btn btn-sm"
       onClick={async () => {
         const url = new URL(path, window.location.origin).toString();
         const text = message ? `${message} ${url}` : url;
         try {
           await navigator.clipboard.writeText(text);
-          setDone(true);
+          setCopied(true);
+          setTimeout(() => setCopied(false), 2000);
         } catch {
           window.prompt("Copy this text:", text);
         }
       }}
     >
-      <span style={{ display: "inline-grid", placeItems: "center" }}>
-        <span style={{ gridArea: "1 / 1", visibility: done ? "hidden" : "visible" }}>{label}</span>
-        <span className="t-free" style={{ gridArea: "1 / 1", visibility: done ? "visible" : "hidden" }}>
-          <span aria-hidden="true">✓ </span>Copied
-        </span>
-      </span>
+      {copied ? <span className="free">✓ Copied</span> : label}
     </button>
   );
 }
