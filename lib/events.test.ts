@@ -6,7 +6,7 @@ import { db } from "./db";
 import { rankOptions } from "./schedule";
 import { currentUser } from "./session";
 import {
-  addInvites, confirmEvent, createEvent, getEventByCode, listInvites, listResponses, saveResponse, saveRsvp, updateEvent,
+  addInvites, confirmEvent, createEvent, getEventByCode, listHosted, listInvited, listInvites, listResponses, saveResponse, saveRsvp, updateEvent,
 } from "./store";
 import { reopen, useTestDb } from "./test-db";
 
@@ -105,4 +105,40 @@ it("matches responses to invites and ranks must-attend guests first", () => {
   })))[0].date;
   expect(rank(alex.id)).toBe("2026-12-02");
   expect(rank(jo.id)).toBe("2026-12-01");
+});
+
+it("lists hosted and invited events, and counts only real availability responses", () => {
+  const db_ = db();
+  db_.prepare("INSERT INTO users (id, name, phone, password_hash) VALUES (50, 'Guest', '+15195550150', 'x')").run();
+  const guest = { id: 50, name: "Guest", phone: "+15195550150" };
+  const invitedCode = createEvent({ ...base, title: "Invited" });
+  const respondedCode = createEvent({ ...base, title: "Responded" });
+  createEvent({ ...base, title: "Unrelated" });
+  addInvites(getEventByCode(invitedCode)!.id, [guest.phone]);
+  const responded = getEventByCode(respondedCode)!;
+  saveResponse({ eventId: responded.id, ownerKey: "u:50", userId: 50, name: "Guest", avail: { "2026-12-01": { all: "free" } } });
+
+  expect(listInvited(guest).map((e) => e.title).sort()).toEqual(["Invited", "Responded"]);
+  // The host never sees their own events as "invited", even after responding to them.
+  saveResponse({ eventId: responded.id, ownerKey: "u:1", userId: 1, name: "Host", avail: { "2026-12-01": { all: "free" } } });
+  expect(listInvited(host).map((e) => e.title)).not.toContain("Responded");
+  expect(listHosted(1).map((e) => e.title)).toEqual(expect.arrayContaining(["Invited", "Responded", "Unrelated"]));
+
+  // An RSVP without availability does not count as a response.
+  saveRsvp({ eventId: responded.id, ownerKey: "g:rsvp", userId: null, name: "Rsvp", rsvp: "going" });
+  expect(getEventByCode(respondedCode)!.responseCount).toBe(2);
+});
+
+it("keeps availability and RSVP together on one row, whichever comes first", () => {
+  const event = getEventByCode(createEvent(base))!;
+  const who = { eventId: event.id, ownerKey: "g:both", userId: null, name: "Both" };
+  saveRsvp({ ...who, rsvp: "going" });
+  saveResponse({ ...who, avail: { "2026-12-01": { all: "free" } } });
+  expect(listResponses(event.id)).toHaveLength(1);
+  expect(listResponses(event.id)[0]).toMatchObject({ rsvp: "going", hasAvailability: true });
+
+  saveResponse({ ...who, avail: { "2026-12-02": { all: "maybe" } } });
+  saveRsvp({ ...who, rsvp: "not_going" });
+  const [row] = listResponses(event.id);
+  expect(row).toMatchObject({ rsvp: "not_going", hasAvailability: true, avail: { "2026-12-02": { all: "maybe" } } });
 });
