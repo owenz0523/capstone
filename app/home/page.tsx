@@ -2,25 +2,24 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import EventList, { type EventSummary } from "@/components/EventList";
 import Header from "@/components/Header";
-import { fmtDate, fmtDuration, fmtRange } from "@/lib/format";
+import { fmtDate, fmtRange } from "@/lib/format";
 import { currentUser } from "@/lib/session";
-import { listHosted, listInvited, listResponses, type EventRow } from "@/lib/store";
+import { listHosted, listInvited, type EventRow } from "@/lib/store";
 
 function summarize(e: EventRow, viewerId: number): EventSummary {
-  const confirmed = e.status === "confirmed" && e.finalDate && e.finalStartMin != null;
+  const confirmed = e.status === "confirmed" && e.finalDate !== null && e.finalStartMin !== null;
   return {
     code: e.code,
     title: e.title,
     hostName: e.hostName,
     isHost: e.hostId === viewerId,
-    status: e.status,
+    confirmed,
     when: confirmed
       ? `${fmtDate(e.finalDate!)} · ${fmtRange(e.finalStartMin!, e.finalStartMin! + e.durationMin)}`
       : e.dateStart === e.dateEnd
         ? fmtDate(e.dateStart)
         : `${fmtDate(e.dateStart)} – ${fmtDate(e.dateEnd)}`,
-    duration: fmtDuration(e.durationMin),
-    responses: listResponses(e.id).filter((r) => r.hasAvailability).length,
+    responses: e.responseCount,
   };
 }
 
@@ -33,20 +32,17 @@ export default async function Home() {
   return (
     <>
       <Header />
-      <main className="container" style={{ display: "grid", gap: 36 }}>
-        <div className="row">
-          <div>
-            <h1 style={{ fontSize: 34 }}>Hi, {user.name}</h1>
-            <p className="muted" style={{ margin: "4px 0 0" }}>Here&apos;s what&apos;s happening with your events.</p>
-          </div>
+      <main className="container page" style={{ gap: 36 }}>
+        <div className="between">
+          <h1>Hi, {user.name}</h1>
           <Link href="/new" className="btn btn-primary">+ Create event</Link>
         </div>
-        <section style={{ display: "grid", gap: 12 }}>
-          <h2 style={{ fontSize: 22 }}>Events you created</h2>
+        <section className="stack">
+          <h2>Events you created<span className="count">{hosted.length}</span></h2>
           <EventList events={hosted} empty="You haven't created any events yet." />
         </section>
-        <section style={{ display: "grid", gap: 12 }}>
-          <h2 style={{ fontSize: 22 }}>You&apos;re invited to</h2>
+        <section className="stack">
+          <h2>You&apos;re invited to<span className="count">{invited.length}</span></h2>
           <EventList events={invited} empty="No invitations yet. Open an invite link to respond to an event." />
         </section>
       </main>

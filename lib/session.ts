@@ -1,5 +1,6 @@
 import crypto from "node:crypto";
 import { cookies } from "next/headers";
+import { redirectAfterPost } from "./redirect";
 import { getUser, type User } from "./store";
 
 const COOKIE = "ketchup_session";
@@ -9,12 +10,12 @@ const YEAR = 60 * 60 * 24 * 365;
 const secret = () => process.env.SESSION_SECRET ?? "dev-only-secret-change-me";
 const sign = (v: string) => crypto.createHmac("sha256", secret()).update(v).digest("base64url");
 
-export function signSession(userId: number): string {
+function signSession(userId: number): string {
   const v = String(userId);
   return `${v}.${sign(v)}`;
 }
 
-export function verifySession(token: string | undefined): number | null {
+function verifySession(token: string | undefined): number | null {
   if (!token) return null;
   const [v, sig] = token.split(".");
   if (!v || !sig) return null;
@@ -26,11 +27,20 @@ export function verifySession(token: string | undefined): number | null {
   return Number.isInteger(id) ? id : null;
 }
 
-export const sessionCookie = (userId: number) => ({
-  name: COOKIE,
-  value: signSession(userId),
-  options: { httpOnly: true, sameSite: "lax" as const, path: "/", maxAge: YEAR, secure: process.env.NODE_ENV === "production" },
-});
+/** Redirects after sign-in or sign-up with the session cookie set. */
+export function redirectSignedIn(userId: number, next: string) {
+  const res = redirectAfterPost(next);
+  res.cookies.set(COOKIE, signSession(userId), {
+    httpOnly: true, sameSite: "lax", path: "/", maxAge: YEAR, secure: process.env.NODE_ENV === "production",
+  });
+  return res;
+}
+
+export function redirectSignedOut() {
+  const res = redirectAfterPost("/");
+  res.cookies.delete(COOKIE);
+  return res;
+}
 
 export async function currentUser(): Promise<User | null> {
   const id = verifySession((await cookies()).get(COOKIE)?.value);
